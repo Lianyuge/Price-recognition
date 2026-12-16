@@ -2,7 +2,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#192640;font:14px/1.6 system-ui,"Microsoft Yahei"}main,nav{width:min(1180px,94%);margin:auto}header,section{background:white;border-bottom:1px solid #e3e8ef}nav,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}nav{height:70px}b{font-size:21px}small,p,aside{color:#67758b}aside{margin-left:auto}h1{margin:34px 0 4px;font-size:29px}p{margin:0 0 22px}section{border-radius:18px;padding:24px;margin-bottom:22px;box-shadow:0 3px 16px #122c5208}#drop{background:#f5f8ff;border:2px dashed #b1c4fb;text-align:center;cursor:pointer}#drop:hover{background:#ebf1ff}button{cursor:pointer;border:0;border-radius:9px;padding:10px 18px;font:inherit;color:#3556ad;background:#edf2ff}button.primary,nav i{background:#305ee9;color:white}nav i{padding:3px 10px;border-radius:11px;font:bold 24px system-ui}button:disabled{opacity:.5;cursor:default}h2{font-size:19px;margin:0 auto 0 0}#opts{margin:20px 0;display:flex;gap:16px;flex-wrap:wrap}input{accent-color:#305ee9;vertical-align:middle}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:12px 6px;border-bottom:1px solid #edf0f6}th{background:#f6f8fc;color:#53617a;font-size:13px}td input{font:inherit;width:136px;padding:6px;border:1px solid transparent;border-radius:5px;color:inherit}td input:hover,td input:focus{border-color:#aac0fb}td button{padding:5px}img{width:48px;height:48px;object-fit:contain;cursor:zoom-in;vertical-align:middle}dialog{border:none;border-radius:15px;width:min(680px,94%)}dialog img{width:100%;height:auto}textarea{width:100%;height:145px;font:inherit}#empty{text-align:center;padding:46px;color:#78869b}footer{text-align:center;color:#78869b;margin-bottom:26px}@media(max-width:650px){section{padding:14px}nav aside{font-size:11px}nav small{display:none}}
 </style>
-<header><nav><i>¥</i><b>拾价</b><small>商品价格工作台</small><aside>●　浏览器本地识别</aside></nav></header>
+<header><nav><i>¥</i><b>拾价</b><small>商品价格工作台</small><aside>●　本地识别 · 价格栏增强版</aside></nav></header>
 <main><h1>批量识别商品价格</h1><p>每张图片放一款商品，尽量包含完整标题、价格和优惠条件。</p>
 <section id="drop"><svg width="72" height="58" viewBox="0 0 72 58" fill="none" stroke="#305ee9" stroke-width="2.6"><rect x="9" y="9" width="46" height="37" rx="7" fill="#dbe6ff" transform="rotate(-10 32 28)"/><rect x="17" y="12" width="46" height="37" rx="7" fill="white"/><path d="M18 41l13-13 12 12 8-8 11 11"/><circle cx="48" cy="22" r="3"/></svg>
 <div style="font-size:17px;margin:6px 0 14px">拖入商品截图，或粘贴剪贴板图片</div><button class="primary">＋　选择多张图片</button><div style="margin-top:11px"><small>JPG、PNG、WebP · 首次识别需联网加载中文模型</small></div></section>
@@ -15,10 +15,97 @@
 <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
+function shape(p,w,[x,y,r,b]){
+let a=''
+for(let j=0;j<15;j++){let v=0;for(let i=0;i<10;i++){
+let k=(Math.floor(y+(j+.5)*(b-y)/15)*w+Math.floor(x+(i+.5)*(r-x)/10))*4
+v=v*2+(p[k+1]>145)}
+a+=v.toString(32).padStart(2,'0')}return a}
+function segments(px,w,h){
+let bands=[],start=-1
+for(let y=0;y<=h;y++){
+let red=0
+for(let x=0;x<w;x+=5){let i=(y*w+x)*4;if(px[i]>185&&px[i+1]<105&&px[i]-px[i+2]>85)red++}
+if(red>w*.13){if(start<0)start=y}
+else if(start>=0){if(y-start>w*.09)bands.push([start,y]);start=-1}
+}
+let band=bands.sort((a,b)=>b[1]-b[0]-a[1]+a[0])[0]
+if(!band)return []
+let [top,end]=band,lit=(x,y)=>px[(y*w+x)*4+1]>145
+function split(l,r,t,b){
+let out=[],s=-1
+for(let x=l;x<=r;x++){
+let on=false
+for(let y=t;y<b;y++)if(lit(x,y)){on=true;break}
+if(on&&x<r){if(s<0)s=x}
+else if(s>=0){let u=b,v=t
+for(let j=s;j<x;j++)for(let y=t;y<b;y++)if(lit(j,y)){u=Math.min(u,y);v=Math.max(v,y)}
+out.push([s,u,x,v+1]);s=-1}
+}return out}
+for(let y=top+Math.floor(w*.075);y<Math.min(end-3,top+Math.floor(w*.13));y++){
+let run=0
+for(let x=0;x<w*.25;x++){
+if(lit(x,y))run++
+else{if(run>w*.024)for(let j=x-run;j<x;j++)px[(y*w+j)*4+1]=lit(j,y-2)&&lit(j,y+3)?200:0
+run=0}
+}}
+let rows=[],s=-1
+for(let y=top;y<end;y++){let n=0;for(let x=0;x<w*.65;x++)if(lit(x,y))n++
+if(n>w*.006){if(s<0)s=y}else if(s>=0){if(y-s>w*.015)rows.push(split(0,Math.floor(w*.65),s,y));s=-1}}
+return rows
+}
+function banner(px,w,h){
+let [a,b]=segments(px,w,h)
+if(!a||a.length<3)return
+const fonts=["3o7sc6s3o3o3o3o3o3o3o3s7c67s3o","070f3vvnu707070707070707070707","7s7uc7o3o303060c0o1o3060c0vvvv","7o7sc6o6060c1s1u0703o3o3c77s7s","0c0c0s1s3c2c6cccococvvvv0c0c0c","7v7v40c0c0fsfus7030303o3s7fs7s","3s7uc7s3o0porsues3o3o3o3c77u3s","vvvv060c0c0o1o1g1g303070606060","3s7sc6c7c6ee7sfus7o3o3o3s77u7s","7o7sc6o3o3o3o3ef7r3j03o7c6fs7o","3o7sfus7s7s7s7s7s7s7s7u7fu7s3o","0f0v3vfvvfufgf0f0f0f0f0f0f0f0f","3sfufve7c7070e0u1s3o70e0fvvvvv","7ofufus7060u1s1s0707c7s7fvfu3s","0e0u1u1u3u7e7eeesevvvvvv0e0e0e","7ufufue0e0fsfuufc707s7s7fufu3o","3sfufue7s0tsvuvuu7s7s7e7fufu3o","vvvvvv0e0c0s0o1o3g3g3g30707070","7sfuees7s7ee7s7ss7s7s7s7uffu7s","7ofsvusfs7s7s7vvfv7n07s7vufs7o","3o6ec687o3o3o3o3o3o3o386c6ec3o","071vvfgf0f0f0f0f0f0f0f0f0f0f0f","7oce06060606060c1o3ge0c0o0o0vv","7oou0707060e7o7s0e07030307oufo","0c0s0s0s1c3c2c6cccccvv0c0c0c0c","fus0s0s0s0s0vo0u0703030307ouvo","1u32e0c0c0o0rus6s7o3o3o3c7ee3o","vv0606060c080o1g1g1g3030306060","3oeec6o6c6ce7oeec6o3o3o3o7ee7o","3oees6o3o3o3s7ef7r030306068sfg","3o7ueeefs7s7s7s7s7s7s7ueeefs3o","0f3vvvvvsf0f0f0f0f0f0f0f0f0f0f","7ofucv0f0f0f0e0u3s7gf0e0u0vvvv","fofucu0e0e0ufsfsfu0f070fouvufo","0c0s1s1s3s3c6cecccocvvvv0c0c0c","fuvus0s0s0s0vsvu0v0f070fouvsvo","1u7ufie0s0sovuvvu7s7s7s7eefu3o","vvvv060e0e0s0s1o1o3g3g3g7g7070","3ofueee7e6ee7s7sfus7s7s7uffu7s","3ofuees7s7s7u7fvfv3n070e8ufsfo"]
+function digit(box){
+if((box[2]-box[0])/(box[3]-box[1])<.45)return '1'
+let z=shape(px,w,box),best=151,d=''
+fonts.forEach((f,i)=>{let score=0;for(let j=0;j<30;j++){
+let n=parseInt(f[j],32)^parseInt(z[j],32);while(n){score++;n&=n-1}}
+if(score<best){best=score;d=i%10}})
+if(d===5&&parseInt(z.slice(6,8),32)<128)d=3
+return best<54?String(d):'?'
+}
+function groups(a){
+let out=[]
+for(let t of a){let last=out.at(-1)?.at(-1);if(!last||t[0]-last[2]>w*.012)out.push([]);out.at(-1).push(t)}
+return out}
+let g=groups(a),old=b&&groups(b)[0]
+
+function money(list){
+let s=list.map(t=>t[3]-t[1]<w*.011?'.':digit(t)).join('')
+return /^\d{1,5}(\.\d{1,2})?$/.test(s)&&+s>0?s:''
+}
+if(a[0][0]>w*.1||a[1][3]-a[1][1]<w*.032)return
+let current=money(g[0].slice(1)),original=old&&old[0][0]<w*.09?money(old.slice(1)):''
+if(!current)return
+let deal='',n=''
+for(let group of g.slice(1)){
+let sep=group.findIndex(t=>t[2]-t[0]<w*.006&&t[3]-t[1]>w*.02)
+if(sep<3||group.length<sep+5)continue
+n=group.slice(1,sep-1).map(digit).join('')
+let rest=group.slice(sep+2),slash=rest.findIndex(t=>t[3]-t[1]>w*.016&&(t[2]-t[0])/(t[3]-t[1])<.43&&t[1]<rest[0][1]-w*.001)
+if(slash<1)slash=rest.findIndex(t=>t[2]-t[0]>w*.023)-1
+deal=money(rest.slice(0,slash))
+if(/^\d{1,2}$/.test(n)&&+n>=2&&+deal>0&&+deal<=+current)break
+deal=''
+}
+return [Number(original)>=+current?'原价'+original:'','现价'+current,deal?'买'+n+'件平均每件'+deal+'元':''].filter(Boolean).join('\n')
+}
+async function readBanner(file){
+let im=await createImageBitmap(file),c=document.createElement('canvas')
+c.width=im.width;c.height=im.height
+let ctx=c.getContext('2d');ctx.drawImage(im,0,0);im.close()
+return banner(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height)
+}
 function parse(text){
+let [rawText,verified]=text.split('【价格栏】')
+text=rawText
 let lines=text.normalize('NFKC').replace(/[ \t:：,，]/g,'').split(/\n/).filter(Boolean),s=lines.join('|')
-let name=lines.map(l=>l.split(/原价|现价|售价|到手价|券后|¥|满\d|买\d/)[0].replace(/^(商品名称|产品名称|品名)/,'')).filter(l=>/[a-z\u4e00-\u9fa5]{2}/i.test(l)&&!/^(\d+件|第\d|已售|优惠|促销|店铺|评价|配送|立即购买|加入购物车|运费|销量)/.test(l)).sort((a,b)=>b.length-a.length)[0]||''
+let name=lines.map(l=>l.split(/原价|现价|售价|到手价|券后|¥|满\d|买\d/)[0].replace(/^(商品名称|产品名称|品名)/,'')).filter(l=>!/免基础运费|单元|送至|明日达|小区|配送至/.test(l)&&/[a-z\u4e00-\u9fa5]{2}/i.test(l)&&!/^(\d+件|第\d|已售|优惠|促销|店铺|评价|配送|立即购买|加入购物车|运费|销量)/.test(l)).sort((a,b)=>b.length-a.length)[0]||''
 let short=name.replace(/【.*?】|\[.*?\]|正品|包邮|官方旗舰店|官方|推荐|热卖|特价|家用|批发|正宗|限时|新品|爆款|全国/g,'').split(/适用|专用调料|[\/|（(]/)[0].replace(/\d+(\.\d+)?(kg|ml|g|克|千克|毫升|斤|袋|瓶|盒|件).*$/i,'')||name
+if(verified)s=verified.replace(/\n/g,'|')
 let orig=s.match(/(?:原价|划线价|市场价|日常价)¥?(\d+\.?\d*)/)?.[1],base=s.match(/(?:现价|售价|单买价|单件价)¥?(\d+\.?\d*)/)?.[1]
 let ref=orig||base||s.match(/^[^|¥]+¥([\d.]+)/)?.[1]||lines.find(l=>/^(¥\d|[\d.]+元$)/.test(l))?.match(/[\d.]+/)?.[0]
 let p=+(base||ref),offers=[]
@@ -31,12 +118,17 @@ let v=u=='折'?p*x/10:k=='送'?p*n/(n+x):/减|省|优惠/.test(k)?p-x/(/每件|�
 add(v,m[0])}
 for(let m of s.matchAll(/满([\d.]+)元?减([\d.]+)/g)){let n=Math.ceil(+m[1]/p);if(n>0)add(p-m[2]/n,m[0]+'（买'+n+'件）')}
 if(/第[二2]件半价/.test(s))add(p*.75,'买2件，第2件半价')
-offers.sort((a,b)=>a[0]-b[0])
-return [name,short.slice(0,16),ref?Number(ref).toFixed(2):'',offers[0]?.[0].toFixed(2)||'',offers[0]?.[1]||'']
+let explicit=[]
+for(let m of s.matchAll(/(?:买|满|拍|购)?(\d+)件[|丨·,，:]*?(?:平均每件|平均每件约|均价|折合每件|折后每件|每件到手价?|每件仅需|每件|单价|到手单价|约合|低至|到手)?[|丨]*¥?(\d+(?:\.\d{1,2})?)元?(?:\/件|每件)?/g)){
+if(+m[1]>1&&/平均每件|均价|折合每件|折后每件|每件到手|每件仅需|单价|每件|\/件|约合/.test(m[0])&&+m[2]>0)explicit.push([+m[2],'买'+m[1]+'件，平均每件'+Number(m[2]).toFixed(2)+'元'])
 }
-const labels=['产品名称','产品简称','原价 / 标价','最低单价','优惠要求','上传时间'],rows=[],checks=[]
+if(explicit.length)offers=[...explicit,...(base?[[+base,'按售价购买']]:[])]
+offers.sort((a,b)=>a[0]-b[0])
+return [name,short.slice(0,16),ref?Number(ref).toFixed(2):'',offers[0]?.[0].toFixed(2)||'',offers[0]?.[1]||'',base?Number(base).toFixed(2):'']
+}
+const labels=['产品名称','产品简称','原价 / 标价','最低单价','优惠要求','上传时间','单件到手价'],rows=[],checks=[]
 for(let l of labels){let a=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=true;c.onchange=draw;checks.push(c);a.append(c,l);opts.append(a)}
-const cols=()=>labels.map((_,i)=>i).filter(i=>checks[i].checked)
+const cols=()=>[0,1,2,6,3,4,5].filter(i=>checks[i].checked)
 function refreshCount(){
 count.textContent=rows.length+' 条 · '+rows.filter(r=>r.busy).length+' 待完成'
 empty.hidden=rows.length>0
@@ -51,25 +143,28 @@ let tr=r.tr;tr.replaceChildren()
 let cell=tr.insertCell(),btn=document.createElement('button')
 if(r.url){let im=new Image();im.src=r.url;im.onclick=()=>btn.click();cell.append(im)}
 btn.textContent=r.state;btn.disabled=r.busy;cell.append(btn)
-btn.onclick=()=>{raw.value=r.text;preview.hidden=!r.url;preview.src=r.url||'';again.onclick=()=>{r.text=raw.value;r.data=[...parse(r.text),r.data[5]];r.state='核对';render(r);detail.close()};detail.showModal()}
-for(let i of cols()){let el=document.createElement('input');el.value=r.data[i];el.placeholder='待补充';el.disabled=r.busy;el.readOnly=i===5;el.style.width=[198,145,90,90,176,174][i]+'px';el.title=el.value;el.oninput=()=>r.data[i]=el.title=el.value;if(i==3)el.style.color='#00826b';tr.insertCell().append(el)}
+btn.onclick=()=>{raw.value=r.text;preview.hidden=!r.url;preview.src=r.url||'';again.onclick=()=>{r.text=raw.value;r.data=[...withTime(r.text,r.data[5])];r.state='核对';render(r);detail.close()};detail.showModal()}
+for(let i of cols()){let el=document.createElement('input');el.value=r.data[i];el.placeholder='待补充';el.disabled=r.busy;el.readOnly=i===5;el.style.width=[170,125,85,85,210,174,90][i]+'px';el.title=el.value;el.oninput=()=>r.data[i]=el.title=el.value;if(i==3)el.style.color='#00826b';tr.insertCell().append(el)}
 let del=document.createElement('button');del.textContent='移除';del.onclick=()=>{rows.splice(rows.indexOf(r),1);if(r.url)URL.revokeObjectURL(r.url);tr.remove();refreshCount()};tr.insertCell().append(del)
 }
+function withTime(text,time){let data=parse(text);data.splice(5,0,time);return data}
 let worker,queue=Promise.resolve()
 async function scan(r,f){
 if(!rows.includes(r))return
 try{
 r.state='识别中';render(r)
+let prices=await readBanner(f).catch(()=>null)
+if(prices){r.text='【价格栏】\n'+prices;r.data=withTime(r.text,r.data[5]);render(r)}
 if(!worker){worker=await Tesseract.createWorker('chi_sim+eng',1);await worker.setParameters({tessedit_pageseg_mode:'11'})}
-r.text=(await worker.recognize(f)).data.text;r.data=[...parse(r.text),r.data[5]];r.state=r.data[0]&&r.data[3]?'核对':'待补充'
-}catch(e){console.error(e);worker?.terminate();worker=null;r.state='失败 · 手填'}
+r.text=(await worker.recognize(f)).data.text+ (prices?"\n"+r.text:"");r.data=withTime(r.text,r.data[5]);r.state=r.data[0]&&r.data[3]?'核对':'待补充'
+}catch(e){console.error(e);worker?.terminate();worker=null;r.state=r.data[3]?'补名称':'失败 · 手填'}
 r.busy=false;render(r);refreshCount()
 }
 function insert(list){
 let now=new Date(),stamp=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' ')
 for(let f of list){
 if(f&&!f.type.startsWith('image/'))continue
-let r={url:f&&URL.createObjectURL(f),busy:!!f,state:f?'排队':'录入',data:['','','','','',f?stamp:''],text:'',tr:bodyRows.insertRow()}
+let r={url:f&&URL.createObjectURL(f),busy:!!f,state:f?'排队':'录入',data:['','','','','',f?stamp:'',''],text:'',tr:bodyRows.insertRow()}
 rows.push(r);render(r);if(f)queue=queue.then(()=>scan(r,f));else r.tr.querySelector('button').click()
 }refreshCount()}
 drop.onclick=()=>files.click();files.onchange=()=>{insert(files.files);files.value=''}
@@ -77,8 +172,8 @@ document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault()
 document.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();insert(e.clipboardData.files)}}
 manual.onclick=()=>insert([null])
 save.onclick=()=>{
-let c=cols(),data=[c.map(i=>labels[i]),...rows.map(r=>c.map(i=>[2,3].includes(i)&&/^\d+(\.\d+)?$/.test(r.data[i])?+r.data[i]:r.data[i]))]
-if(window.XLSX){let book=XLSX.utils.book_new(),sheet=XLSX.utils.aoa_to_sheet(data);sheet['!cols']=c.map(i=>({wch:[44,24,15,15,32,23][i]}));XLSX.utils.book_append_sheet(book,sheet,'商品价格');XLSX.writeFile(book,'商品价格.xlsx')}
+let c=cols(),data=[c.map(i=>labels[i]),...rows.map(r=>c.map(i=>[2,3,6].includes(i)&&/^\d+(\.\d+)?$/.test(r.data[i])?+r.data[i]:r.data[i]))]
+if(window.XLSX){let book=XLSX.utils.book_new(),sheet=XLSX.utils.aoa_to_sheet(data);sheet['!cols']=c.map(i=>({wch:[44,24,15,15,32,23,16][i]}));XLSX.utils.book_append_sheet(book,sheet,'商品价格');XLSX.writeFile(book,'商品价格.xlsx')}
 else{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+data.map(row=>row.map(v=>'"'+String(v).replace(/^\s*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')]));a.download='商品价格.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
 }
 draw()
