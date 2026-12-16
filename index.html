@@ -1,0 +1,85 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>拾价 · 商品识价工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#192640;font:14px/1.6 system-ui,"Microsoft Yahei"}main,nav{width:min(1180px,94%);margin:auto}header,section{background:white;border-bottom:1px solid #e3e8ef}nav,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}nav{height:70px}b{font-size:21px}small,p,aside{color:#67758b}aside{margin-left:auto}h1{margin:34px 0 4px;font-size:29px}p{margin:0 0 22px}section{border-radius:18px;padding:24px;margin-bottom:22px;box-shadow:0 3px 16px #122c5208}#drop{background:#f5f8ff;border:2px dashed #b1c4fb;text-align:center;cursor:pointer}#drop:hover{background:#ebf1ff}button{cursor:pointer;border:0;border-radius:9px;padding:10px 18px;font:inherit;color:#3556ad;background:#edf2ff}button.primary,nav i{background:#305ee9;color:white}nav i{padding:3px 10px;border-radius:11px;font:bold 24px system-ui}button:disabled{opacity:.5;cursor:default}h2{font-size:19px;margin:0 auto 0 0}#opts{margin:20px 0;display:flex;gap:16px;flex-wrap:wrap}input{accent-color:#305ee9;vertical-align:middle}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:12px 6px;border-bottom:1px solid #edf0f6}th{background:#f6f8fc;color:#53617a;font-size:13px}td input{font:inherit;width:136px;padding:6px;border:1px solid transparent;border-radius:5px;color:inherit}td input:hover,td input:focus{border-color:#aac0fb}td button{padding:5px}img{width:48px;height:48px;object-fit:contain;cursor:zoom-in;vertical-align:middle}dialog{border:none;border-radius:15px;width:min(680px,94%)}dialog img{width:100%;height:auto}textarea{width:100%;height:145px;font:inherit}#empty{text-align:center;padding:46px;color:#78869b}footer{text-align:center;color:#78869b;margin-bottom:26px}@media(max-width:650px){section{padding:14px}nav aside{font-size:11px}nav small{display:none}}
+</style>
+<header><nav><i>¥</i><b>拾价</b><small>商品价格工作台</small><aside>●　浏览器本地识别</aside></nav></header>
+<main><h1>批量识别商品价格</h1><p>每张图片放一款商品，尽量包含完整标题、价格和优惠条件。</p>
+<section id="drop"><svg width="72" height="58" viewBox="0 0 72 58" fill="none" stroke="#305ee9" stroke-width="2.6"><rect x="9" y="9" width="46" height="37" rx="7" fill="#dbe6ff" transform="rotate(-10 32 28)"/><rect x="17" y="12" width="46" height="37" rx="7" fill="white"/><path d="M18 41l13-13 12 12 8-8 11 11"/><circle cx="48" cy="22" r="3"/></svg>
+<div style="font-size:17px;margin:6px 0 14px">拖入商品截图，或粘贴剪贴板图片</div><button class="primary">＋　选择多张图片</button><div style="margin-top:11px"><small>JPG、PNG、WebP · 首次识别需联网加载中文模型</small></div></section>
+<input hidden type=file multiple accept="image/*" id="files">
+<section><div class="bar"><h2>识别结果　<small id="count"></small></h2><button id="manual">＋ 手动录入</button><button id="save" class="primary">↓　导出 Excel</button></div>
+<div id="opts">显示与导出</div><div style="overflow:auto"><table><thead id="head"></thead><tbody id="bodyRows"></tbody></table></div><div id="empty">暂无商品，添加图片后将在这里逐张显示</div>
+<small>点击图片查看原文，点击单元格可修改。金额单位为元，优惠独立计算，不叠加。导出前请核对原图。</small></section>
+<footer>图片和结果仅保留在当前页面，刷新或关闭前请先导出。</footer></main>
+<dialog id="detail"><button style="float:right" onclick="detail.close()">关闭</button><h3>核对识别文字</h3><textarea id="raw" placeholder="商品名称、原价和促销条件分行输入"></textarea><button id="again">用以上文字重新计算并覆盖本行</button><img id="preview"></dialog>
+<script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+function parse(text){
+let lines=text.normalize('NFKC').replace(/[ \t:：,，]/g,'').split(/\n/).filter(Boolean),s=lines.join('|')
+let name=lines.map(l=>l.split(/原价|现价|售价|到手价|券后|¥|满\d|买\d/)[0].replace(/^(商品名称|产品名称|品名)/,'')).filter(l=>/[a-z\u4e00-\u9fa5]{2}/i.test(l)&&!/^(\d+件|第\d|已售|优惠|促销|店铺|评价|配送|立即购买|加入购物车|运费|销量)/.test(l)).sort((a,b)=>b.length-a.length)[0]||''
+let short=name.replace(/【.*?】|\[.*?\]|正品|包邮|官方旗舰店|官方|推荐|热卖|特价|家用|批发|正宗|限时|新品|爆款|全国/g,'').split(/适用|专用调料|[\/|（(]/)[0].replace(/\d+(\.\d+)?(kg|ml|g|克|千克|毫升|斤|袋|瓶|盒|件).*$/i,'')||name
+let orig=s.match(/(?:原价|划线价|市场价|日常价)¥?(\d+\.?\d*)/)?.[1],base=s.match(/(?:现价|售价|单买价|单件价)¥?(\d+\.?\d*)/)?.[1]
+let ref=orig||base||s.match(/^[^|¥]+¥([\d.]+)/)?.[1]||lines.find(l=>/^(¥\d|[\d.]+元$)/.test(l))?.match(/[\d.]+/)?.[0]
+let p=+(base||ref),offers=[]
+function add(v,c){if(v>=0&&isFinite(v))offers.push([v,c])}
+if(p>0)add(p,base?'按售价购买':'单件标价')
+for(let m of s.matchAll(/(券后价?|到手价|会员价|活动价|促销价|特价|拼单价)¥?([\d.]+)/g))add(+m[2],m[1])
+for(let m of s.matchAll(/(?:买|满|拍|购)?(\d+)件(每件减|每件省|每件优惠|单价优惠|立减|减|打|每件|单价|低至|到手|共|仅需|送)?¥?([\d.]+)(折|元)?(\/件|每件)?/g)){
+let [,n,k='',x,u,y]=m;n=+n;x=+x;if(!n)continue
+let v=u=='折'?p*x/10:k=='送'?p*n/(n+x):/减|省|优惠/.test(k)?p-x/(/每件|单价/.test(k)?1:n):y||/每件|单价|低至/.test(k)?x:u=='元'||k?x/n:NaN
+add(v,m[0])}
+for(let m of s.matchAll(/满([\d.]+)元?减([\d.]+)/g)){let n=Math.ceil(+m[1]/p);if(n>0)add(p-m[2]/n,m[0]+'（买'+n+'件）')}
+if(/第[二2]件半价/.test(s))add(p*.75,'买2件，第2件半价')
+offers.sort((a,b)=>a[0]-b[0])
+return [name,short.slice(0,16),ref?Number(ref).toFixed(2):'',offers[0]?.[0].toFixed(2)||'',offers[0]?.[1]||'']
+}
+const labels=['产品名称','产品简称','原价 / 标价','最低单价','优惠要求','上传时间'],rows=[],checks=[]
+for(let l of labels){let a=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=true;c.onchange=draw;checks.push(c);a.append(c,l);opts.append(a)}
+const cols=()=>labels.map((_,i)=>i).filter(i=>checks[i].checked)
+function refreshCount(){
+count.textContent=rows.length+' 条 · '+rows.filter(r=>r.busy).length+' 待完成'
+empty.hidden=rows.length>0
+save.disabled=!cols().length||!rows.length||rows.some(r=>r.busy)
+}
+function draw(){
+head.innerHTML='<tr><th>核对</th>'+cols().map(i=>'<th>'+labels[i]+'</th>').join('')+'<th>操作</th></tr>'
+bodyRows.replaceChildren(...rows.map(r=>r.tr));rows.forEach(render);refreshCount()
+}
+function render(r){
+let tr=r.tr;tr.replaceChildren()
+let cell=tr.insertCell(),btn=document.createElement('button')
+if(r.url){let im=new Image();im.src=r.url;im.onclick=()=>btn.click();cell.append(im)}
+btn.textContent=r.state;btn.disabled=r.busy;cell.append(btn)
+btn.onclick=()=>{raw.value=r.text;preview.hidden=!r.url;preview.src=r.url||'';again.onclick=()=>{r.text=raw.value;r.data=[...parse(r.text),r.data[5]];r.state='核对';render(r);detail.close()};detail.showModal()}
+for(let i of cols()){let el=document.createElement('input');el.value=r.data[i];el.placeholder='待补充';el.disabled=r.busy;el.readOnly=i===5;el.style.width=[198,145,90,90,176,174][i]+'px';el.title=el.value;el.oninput=()=>r.data[i]=el.title=el.value;if(i==3)el.style.color='#00826b';tr.insertCell().append(el)}
+let del=document.createElement('button');del.textContent='移除';del.onclick=()=>{rows.splice(rows.indexOf(r),1);if(r.url)URL.revokeObjectURL(r.url);tr.remove();refreshCount()};tr.insertCell().append(del)
+}
+let worker,queue=Promise.resolve()
+async function scan(r,f){
+if(!rows.includes(r))return
+try{
+r.state='识别中';render(r)
+if(!worker){worker=await Tesseract.createWorker('chi_sim+eng',1);await worker.setParameters({tessedit_pageseg_mode:'11'})}
+r.text=(await worker.recognize(f)).data.text;r.data=[...parse(r.text),r.data[5]];r.state=r.data[0]&&r.data[3]?'核对':'待补充'
+}catch(e){console.error(e);worker?.terminate();worker=null;r.state='失败 · 手填'}
+r.busy=false;render(r);refreshCount()
+}
+function insert(list){
+let now=new Date(),stamp=new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' ')
+for(let f of list){
+if(f&&!f.type.startsWith('image/'))continue
+let r={url:f&&URL.createObjectURL(f),busy:!!f,state:f?'排队':'录入',data:['','','','','',f?stamp:''],text:'',tr:bodyRows.insertRow()}
+rows.push(r);render(r);if(f)queue=queue.then(()=>scan(r,f));else r.tr.querySelector('button').click()
+}refreshCount()}
+drop.onclick=()=>files.click();files.onchange=()=>{insert(files.files);files.value=''}
+document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault();insert(e.dataTransfer.files)}
+document.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();insert(e.clipboardData.files)}}
+manual.onclick=()=>insert([null])
+save.onclick=()=>{
+let c=cols(),data=[c.map(i=>labels[i]),...rows.map(r=>c.map(i=>[2,3].includes(i)&&/^\d+(\.\d+)?$/.test(r.data[i])?+r.data[i]:r.data[i]))]
+if(window.XLSX){let book=XLSX.utils.book_new(),sheet=XLSX.utils.aoa_to_sheet(data);sheet['!cols']=c.map(i=>({wch:[44,24,15,15,32,23][i]}));XLSX.utils.book_append_sheet(book,sheet,'商品价格');XLSX.writeFile(book,'商品价格.xlsx')}
+else{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+data.map(row=>row.map(v=>'"'+String(v).replace(/^\s*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n')]));a.download='商品价格.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+}
+draw()
+</script></html>
